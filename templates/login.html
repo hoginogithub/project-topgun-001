@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ログイン</title>
+    <style>
+        body { display: flex; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; background-color: #f4f4f4; }
+        .login-box { text-align: center; background: white; padding: 3em; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .login-btn { display: inline-block; background: #4285F4; color: white; padding: 12px 24px; border-radius: 5px; text-decoration: none; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h1>YouTube動画要約アプリ</h1>
+        <p>Googleアカウントでログインしてください。</p>
+        <a href="{{ url_for('login') }}" class="login-btn">Googleでログイン</a>
+    </div>
+</body>
+</html>
