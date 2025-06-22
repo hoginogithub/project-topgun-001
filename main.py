@@ -8,8 +8,13 @@ from google.auth.transport import requests as google_requests
 from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part
+from dotenv import load_dotenv # .envファイルを読み込むために追加
 
 # --- 初期設定 -----------------------------------------------------------------
+
+# .envファイルから環境変数を読み込む (ローカル開発用)
+# App Engine環境では.envファイルはないため、この行は何もせずにスキップされる
+load_dotenv()
 
 # Flaskアプリケーションのインスタンス化
 app = Flask(__name__)
@@ -22,14 +27,14 @@ LOCATION = "asia-northeast1"  # 例: 東京リージョン
 vertexai.init(project=PROJECT_ID, location=LOCATION)
 
 # 認証情報 (環境変数から取得)
-# これらの値は後述する手順で取得し、app.yamlに設定します。
+# ローカルでは.envから、App Engineではapp.yamlから読み込まれる
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID')
 GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET')
 # このメールアドレスを持つユーザーのみがアプリを利用できます。
 AUTHORIZED_EMAIL = os.environ.get('AUTHORIZED_EMAIL')
 
 # OAuth 2.0設定
-CLIENT_SECRETS_FILE = 'client_secrets.json'
+# CLIENT_SECRETS_FILE = 'client_secrets.json' # 動的に生成するため不要
 SCOPES = ['https://www.googleapis.com/auth/userinfo.email', 'https://www.googleapis.com/auth/userinfo.profile', 'openid']
 
 # --- 認証関連の処理 -----------------------------------------------------------
@@ -119,6 +124,7 @@ def oauth2callback():
 def logout():
     """セッションをクリアしてログアウトする。"""
     session.clear()
+    # ログインページではなく、シンプルなログアウト完了ページにリダイレクトする方が親切
     return redirect(url_for('login'))
 
 # --- メイン機能 ---------------------------------------------------------------
@@ -217,145 +223,5 @@ def summarize_text_with_gemini(text_to_summarize):
 
 if __name__ == '__main__':
     # 開発環境での実行用
+    # debug=True にすると、コード変更時に自動でリロードされる
     app.run(host='127.0.0.1', port=8080, debug=True)
-```
-
-<br>
-
-
-```yaml
-# app.yaml
-# App Engine for Python 3 の設定ファイル
-
-runtime: python311  # 使用するPythonのバージョン
-
-# エントリーポイント: Gunicornを使用してFlaskアプリを起動
-entrypoint: gunicorn -b :$PORT main:app
-
-# 環境変数:
-# ここに設定した値は、main.py内で os.environ.get() を使して取得できます。
-# デプロイする前に、必ずご自身の値に書き換えてください。
-env_variables:
-  # Flaskのセッションを安全に保つためのキー (任意の長い文字列に変更してください)
-  FLASK_SECRET_KEY: 'your-production-secret-key-change-me'
-  
-  # Google CloudプロジェクトID
-  GCP_PROJECT: 'project-topgun-001' # あなたのプロジェクトID
-  
-  # Google OAuth 2.0 クライアント情報
-  GOOGLE_CLIENT_ID: 'YOUR_GOOGLE_CLIENT_ID' # 作成したクライアントID
-  GOOGLE_CLIENT_SECRET: 'YOUR_GOOGLE_CLIENT_SECRET' # 作成したクライアントシークレット
-  
-  # このアプリケーションの利用を許可するGoogleアカウントのメールアドレス
-  AUTHORIZED_EMAIL: 'your-email@gmail.com' # あなたのGoogleアカウント
-```
-
-<br>
-
-
-```text
-# requirements.txt
-# アプリケーションが必要とするPythonライブラリ
-
-Flask>=2.0
-gunicorn>=20.0
-google-api-python-client
-google-auth-httplib2
-google-auth-oauthlib
-youtube-transcript-api
-google-cloud-aiplatform # Vertex AI (Gemini) SDK
-```
-
-<br>
-
-
-```html
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>YouTube動画要約アプリ</title>
-    <style>
-        body { font-family: sans-serif; line-height: 1.6; margin: 2em; background-color: #f4f4f4; }
-        .container { max-width: 800px; margin: auto; background: white; padding: 2em; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
-        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #ddd; padding-bottom: 1em; margin-bottom: 1em;}
-        .user-info { font-size: 0.9em; color: #555; }
-        .logout-btn { background: #e74c3c; color: white; border: none; padding: 0.5em 1em; border-radius: 5px; text-decoration: none; cursor: pointer; }
-        h1 { color: #333; }
-        form { margin-bottom: 2em; }
-        input[type="url"] { width: 100%; padding: 0.8em; border-radius: 4px; border: 1px solid #ccc; box-sizing: border-box; }
-        input[type="submit"] { display: block; width: 100%; padding: 0.8em; margin-top: 1em; background: #3498db; color: white; border: none; border-radius: 4px; font-size: 1.1em; cursor: pointer; }
-        .result { background: #eaf6ff; padding: 1.5em; border-radius: 5px; }
-        .error { background: #fbeaea; color: #c0392b; padding: 1.5em; border-radius: 5px; }
-        h2 { margin-top: 0; }
-        pre { white-space: pre-wrap; word-wrap: break-word; background: #eee; padding: 1em; border-radius: 4px; }
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>YouTube動画要約アプリ</h1>
-            {% if user_info %}
-            <div class="user-info">
-                ログイン中: {{ user_info.email }}
-                <a href="{{ url_for('logout') }}" class="logout-btn">ログアウト</a>
-            </div>
-            {% endif %}
-        </div>
-        
-        <form action="/" method="post">
-            <label for="youtube_url">YouTube動画のURLを入力してください:</label>
-            <input type="url" id="youtube_url" name="youtube_url" value="{{ youtube_url or '' }}" required>
-            <input type="submit" value="要約を作成">
-        </form>
-
-        {% if error %}
-        <div class="error">
-            <h2>エラー</h2>
-            <p>{{ error }}</p>
-        </div>
-        {% endif %}
-
-        {% if summary %}
-        <div class="result">
-            <h2>要約結果</h2>
-            <p>{{ summary | safe }}</p>
-        </div>
-        {% endif %}
-
-        {% if transcript %}
-        <div class="transcript-section" style="margin-top: 2em;">
-            <h2>取得した字幕</h2>
-            <pre>{{ transcript }}</pre>
-        </div>
-        {% endif %}
-
-    </div>
-</body>
-</html>
-```
-
-<br>
-
-
-```html
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <title>ログイン</title>
-    <style>
-        body { display: flex; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; background-color: #f4f4f4; }
-        .login-box { text-align: center; background: white; padding: 3em; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
-        .login-btn { display: inline-block; background: #4285F4; color: white; padding: 12px 24px; border-radius: 5px; text-decoration: none; font-weight: bold; }
-    </style>
-</head>
-<body>
-    <div class="login-box">
-        <h1>YouTube動画要約アプリ</h1>
-        <p>Googleアカウントでログインしてください。</p>
-        <a href="{{ url_for('login') }}" class="login-btn">Googleでログイン</a>
-    </div>
-</body>
-</html>

@@ -1,0 +1,13 @@
+# 環境変数ファイル
+.env
+
+# Google App Engine 設定ファイル
+app.yaml
+
+# Python関連の不要ファイル
+__pycache__/
+*.pyc
+
+# IDE関連の設定ファイル
+.vscode/
+.idea/
