@@ -5,6 +5,7 @@ import os
 from flask import Flask, render_template, request, redirect, url_for, session, abort
 from google_auth_oauthlib.flow import Flow
 from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
 from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part
@@ -29,6 +30,7 @@ vertexai.init(project=PROJECT_ID, location=LOCATION)
 # 認証情報 (環境変数から取得)
 # ローカルでは.envから、App Engineではapp.yamlから読み込まれる
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID')
+# GOOGLE_CLIENT_ID = "301397865545-vmfs8m3qnh7qvigqmdpah12rdab712qv.apps.googleusercontent.com"
 GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET')
 # このメールアドレスを持つユーザーのみがアプリを利用できます。
 AUTHORIZED_EMAIL = os.environ.get('AUTHORIZED_EMAIL')
@@ -70,11 +72,22 @@ def login():
         }
     }
     
+    # --- ここから追加 ---
+    print(f"--- Debug: login function ---")
+    print(f"GOOGLE_CLIENT_ID: {GOOGLE_CLIENT_ID}")
+    print(f"GOOGLE_CLIENT_SECRET: {GOOGLE_CLIENT_SECRET[:5]}***** (first 5 chars for security)") # シークレット全体は出力しない
+    print(f"PROJECT_ID: {PROJECT_ID}")
+    print(f"Redirect URI configured: {client_config['web']['redirect_uris'][0]}")
+    # --- ここまで追加 ---
+
     flow = Flow.from_client_config(
         client_config,
         scopes=SCOPES,
         redirect_uri=client_config['web']['redirect_uris'][0]
     )
+    # デバッグ用にクライアント設定を出力
+    print(f"Debug: client_config = {client_config}")
+    # デバッグ終了
     authorization_url, _ = flow.authorization_url(prompt='select_account')
     return redirect(authorization_url)
 
@@ -89,15 +102,15 @@ def oauth2callback():
             "redirect_uris": [request.url_root.rstrip('/') + url_for('oauth2callback')]
         }
     }
-    flow = client.OAuth2WebServerFlow(
-        client_id=client_config['web']['client_id'],
-        client_secret=client_config['web']['client_secret'],
-        scope=SCOPES,
+    flow = Flow.from_client_config(
+        client_config,
+        scopes=SCOPES,
         redirect_uri=client_config['web']['redirect_uris'][0]
     )
 
     # 認可コードを取得して認証情報を交換
     code = request.args.get('code')
+    print(f"Received authorization code: {code}")  # デバッグ用ログ
     if not code:
         return 'Authorization code not found.', 400
     
@@ -161,8 +174,8 @@ def index():
 def get_user_info(credentials):
     """認証情報からユーザー情報を取得する。"""
     request_session = google_requests.Request()
-    id_info = client.verify_id_token(
-        credentials.id_token, GOOGLE_CLIENT_ID, request=request_session
+    id_info = id_token.verify_oauth2_token(
+        credentials.id_token, google_requests.Request(), GOOGLE_CLIENT_ID
     )
     return id_info
 
