@@ -3,7 +3,7 @@
 
 import os
 from flask import Flask, render_template, request, redirect, url_for, session, abort
-from google.oauth2 import client
+from google_auth_oauthlib.flow import Flow
 from google.auth.transport import requests as google_requests
 from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, TranscriptsDisabled
 import vertexai
@@ -70,10 +70,9 @@ def login():
         }
     }
     
-    flow = client.OAuth2WebServerFlow(
-        client_id=client_config['web']['client_id'],
-        client_secret=client_config['web']['client_secret'],
-        scope=SCOPES,
+    flow = Flow.from_client_config(
+        client_config,
+        scopes=SCOPES,
         redirect_uri=client_config['web']['redirect_uris'][0]
     )
     authorization_url, _ = flow.authorization_url(prompt='select_account')
@@ -103,7 +102,7 @@ def oauth2callback():
         return 'Authorization code not found.', 400
     
     try:
-        credentials = flow.step2_exchange(code)
+        credentials = flow.fetch_token(code=code)
     except Exception as e:
         return f"Failed to exchange authorization code: {e}", 400
     

@@ -6,3 +6,4 @@ google-auth-oauthlib
 youtube-transcript-api
 google-cloud-aiplatform
 python-dotenv # .envファイルを読み込むために追加
+google-cloud-aiplatform # Vertex AI (Gemini) SDK

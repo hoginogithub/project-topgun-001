@@ -11,3 +11,4 @@ __pycache__/
 # IDE関連の設定ファイル
 .vscode/
 .idea/
+venv/
