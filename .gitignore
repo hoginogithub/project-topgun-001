@@ -12,3 +12,6 @@ __pycache__/
 .vscode/
 .idea/
 venv/
+
+# MAC関連の設定ファイル
+.DS_Store
