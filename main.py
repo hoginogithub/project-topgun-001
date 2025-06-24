@@ -30,14 +30,28 @@ vertexai.init(project=PROJECT_ID, location=LOCATION)
 # 認証情報 (環境変数から取得)
 # ローカルでは.envから、App Engineではapp.yamlから読み込まれる
 GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID')
-# GOOGLE_CLIENT_ID = "301397865545-vmfs8m3qnh7qvigqmdpah12rdab712qv.apps.googleusercontent.com"
 GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET')
 # このメールアドレスを持つユーザーのみがアプリを利用できます。
 AUTHORIZED_EMAIL = os.environ.get('AUTHORIZED_EMAIL')
 
 # OAuth 2.0設定
-# CLIENT_SECRETS_FILE = 'client_secrets.json' # 動的に生成するため不要
 SCOPES = ['https://www.googleapis.com/auth/userinfo.email', 'https://www.googleapis.com/auth/userinfo.profile', 'openid']
+
+# --- ヘルパー関数（認証関連で共通利用） -----------------------------------------
+
+def create_client_config():
+    """OAuth2のclient_configを統一形式で作成する"""
+    return {
+        "web": {
+            "client_id": GOOGLE_CLIENT_ID,
+            "project_id": PROJECT_ID,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
+            "client_secret": GOOGLE_CLIENT_SECRET,
+            "redirect_uris": [request.url_root.rstrip('/') + url_for('oauth2callback')]
+        }
+    }
 
 # --- 認証関連の処理 -----------------------------------------------------------
 
@@ -59,49 +73,32 @@ def before_request_func():
 @app.route('/login')
 def login():
     """ログインページを表示し、Googleへの認証リクエストを開始する。"""
-    # client_secrets.jsonを一時的に生成
-    client_config = {
-        "web": {
-            "client_id": GOOGLE_CLIENT_ID,
-            "project_id": PROJECT_ID,
-            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-            "token_uri": "https://oauth2.googleapis.com/token",
-            "auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
-            "client_secret": GOOGLE_CLIENT_SECRET,
-            "redirect_uris": [request.url_root.rstrip('/') + url_for('oauth2callback')]
-        }
-    }
+    client_config = create_client_config()
     
-    # --- ここから追加 ---
+    # --- デバッグ情報（必要に応じて削除） ---
     print(f"--- Debug: login function ---")
     print(f"GOOGLE_CLIENT_ID: {GOOGLE_CLIENT_ID}")
-    print(f"GOOGLE_CLIENT_SECRET: {GOOGLE_CLIENT_SECRET[:5]}***** (first 5 chars for security)") # シークレット全体は出力しない
+    print(f"GOOGLE_CLIENT_SECRET: {GOOGLE_CLIENT_SECRET[:5]}***** (first 5 chars for security)") 
     print(f"PROJECT_ID: {PROJECT_ID}")
     print(f"Redirect URI configured: {client_config['web']['redirect_uris'][0]}")
-    # --- ここまで追加 ---
+    print(f"Debug: client_config = {client_config}")
+    # --- デバッグ情報終了 ---
 
     flow = Flow.from_client_config(
         client_config,
         scopes=SCOPES,
         redirect_uri=client_config['web']['redirect_uris'][0]
     )
-    # デバッグ用にクライアント設定を出力
-    print(f"Debug: client_config = {client_config}")
-    # デバッグ終了
+    
     authorization_url, _ = flow.authorization_url(prompt='select_account')
     return redirect(authorization_url)
 
 @app.route('/oauth2callback')
 def oauth2callback():
     """Googleからのコールバックを処理し、認証情報をセッションに保存する。"""
-    # 認証フローを再構築
-    client_config = {
-        "web": {
-            "client_id": GOOGLE_CLIENT_ID,
-            "client_secret": GOOGLE_CLIENT_SECRET,
-            "redirect_uris": [request.url_root.rstrip('/') + url_for('oauth2callback')]
-        }
-    }
+    # 統一されたclient_config形式を使用
+    client_config = create_client_config()
+    
     flow = Flow.from_client_config(
         client_config,
         scopes=SCOPES,
@@ -110,33 +107,38 @@ def oauth2callback():
 
     # 認可コードを取得して認証情報を交換
     code = request.args.get('code')
-    print(f"Received authorization code: {code}")  # デバッグ用ログ
+    print(f"Received authorization code: {code[:10]}...")  # セキュリティのため一部のみ表示
+    
     if not code:
         return 'Authorization code not found.', 400
     
     try:
-        credentials = flow.fetch_token(code=code)
+        # 認証コードをトークンに交換
+        flow.fetch_token(code=code)
+        credentials = flow.credentials
+        
+        # ユーザー情報を取得
+        user_info = get_user_info(credentials)
+        
+        # 許可されたユーザーかチェック
+        if user_info.get('email') != AUTHORIZED_EMAIL:
+            return abort(403, "Forbidden: You are not an authorized user.")
+        
+        # セッションに保存
+        session['credentials'] = credentials_to_dict(credentials)
+        session['user_info'] = user_info
+        
+        print(f"Authentication successful for user: {user_info.get('email')}")
+        return redirect(url_for('index'))
+        
     except Exception as e:
-        return f"Failed to exchange authorization code: {e}", 400
-    
-    # ユーザー情報を取得
-    user_info = get_user_info(credentials)
-    
-    # 許可されたユーザーかチェック
-    if user_info.get('email') != AUTHORIZED_EMAIL:
-        return abort(403, "Forbidden: You are not an authorized user.")
-    
-    # セッションに保存
-    session['credentials'] = credentials_to_dict(credentials)
-    session['user_info'] = user_info
-
-    return redirect(url_for('index'))
+        print(f"OAuth2 error: {e}")
+        return f"認証エラーが発生しました: {e}", 400
 
 @app.route('/logout')
 def logout():
     """セッションをクリアしてログアウトする。"""
     session.clear()
-    # ログインページではなく、シンプルなログアウト完了ページにリダイレクトする方が親切
     return redirect(url_for('login'))
 
 # --- メイン機能 ---------------------------------------------------------------
@@ -173,11 +175,16 @@ def index():
 
 def get_user_info(credentials):
     """認証情報からユーザー情報を取得する。"""
-    request_session = google_requests.Request()
-    id_info = id_token.verify_oauth2_token(
-        credentials.id_token, google_requests.Request(), GOOGLE_CLIENT_ID
-    )
-    return id_info
+    try:
+        id_info = id_token.verify_oauth2_token(
+            credentials.id_token, 
+            google_requests.Request(), 
+            GOOGLE_CLIENT_ID
+        )
+        return id_info
+    except Exception as e:
+        print(f"Failed to get user info: {e}")
+        raise
 
 def credentials_to_dict(credentials):
     """認証情報オブジェクトを辞書に変換する。"""
@@ -193,9 +200,10 @@ def credentials_to_dict(credentials):
 def get_video_id_from_url(url):
     """YouTubeのURLからビデオIDを抽出する。"""
     from urllib.parse import urlparse, parse_qs
+    
     if 'youtu.be' in url:
         return urlparse(url).path[1:]
-    if 'youtube.com' in url:
+    elif 'youtube.com' in url:
         query = urlparse(url).query
         params = parse_qs(query)
         return params.get('v', [None])[0]
@@ -213,25 +221,32 @@ def get_transcript_from_url(youtube_url):
         
         full_transcript = " ".join([item['text'] for item in transcript_list])
         return full_transcript
+        
     except NoTranscriptFound:
         raise RuntimeError("この動画には利用可能な字幕が見つかりませんでした。")
     except TranscriptsDisabled:
         raise RuntimeError("この動画では字幕が無効になっています。")
+    except Exception as e:
+        raise RuntimeError(f"字幕取得中にエラーが発生しました: {e}")
 
 def summarize_text_with_gemini(text_to_summarize):
     """Gemini APIを使用してテキストを要約する。"""
-    model = GenerativeModel("gemini-1.5-flash-001")
-    
-    prompt = f"""以下のYouTube動画の字幕を、重要なポイントを箇条書きで3〜5点にまとめてください。
+    try:
+        model = GenerativeModel("gemini-1.5-flash-001")
+        
+        prompt = f"""以下のYouTube動画の字幕を、重要なポイントを箇条書きで3〜5点にまとめてください。
 
 ### 字幕
 {text_to_summarize}
 
 ### 要約
 """
-    
-    response = model.generate_content(prompt)
-    return response.text
+        
+        response = model.generate_content(prompt)
+        return response.text
+        
+    except Exception as e:
+        raise RuntimeError(f"AI要約中にエラーが発生しました: {e}")
 
 if __name__ == '__main__':
     # 開発環境での実行用
