@@ -232,7 +232,7 @@ def get_transcript_from_url(youtube_url):
 def summarize_text_with_gemini(text_to_summarize):
     """Gemini APIを使用してテキストを要約する。"""
     try:
-        model = GenerativeModel("gemini-1.5-flash-001")
+        model = GenerativeModel("gemini-1.5-flash")
         
         prompt = f"""以下のYouTube動画の字幕を、重要なポイントを箇条書きで3〜5点にまとめてください。
 
