@@ -10,6 +10,7 @@ from youtube_transcript_api import YouTubeTranscriptApi, NoTranscriptFound, Tran
 import vertexai
 from vertexai.generative_models import GenerativeModel, Part
 from dotenv import load_dotenv # .envファイルを読み込むために追加
+from google.cloud import secretmanager
 
 # --- 初期設定 -----------------------------------------------------------------
 
@@ -43,6 +44,36 @@ AUTHORIZED_EMAIL = os.environ.get('AUTHORIZED_EMAIL')
 
 # OAuth 2.0設定
 SCOPES = ['https://www.googleapis.com/auth/userinfo.email', 'https://www.googleapis.com/auth/userinfo.profile', 'openid']
+
+
+def get_secret_from_secret_manager(secret_resource_name: str) -> str:
+    """Fetch secret payload from Secret Manager given the full resource name.
+
+    Example secret_resource_name: projects/<project>/secrets/<name>/versions/<version>
+    """
+    if not secret_resource_name:
+        return ''
+    try:
+        client = secretmanager.SecretManagerServiceClient()
+        name = secret_resource_name
+        response = client.access_secret_version(request={"name": name})
+        payload = response.payload.data.decode('UTF-8')
+        return payload
+    except Exception:
+        # If secret fetch fails, return empty string and let caller decide fallback
+        return ''
+
+# If certain environment variables are intentionally left blank in app.yaml,
+# try to load them from Secret Manager (app.yaml can contain the secret resource name).
+env_flask_key = os.environ.get('FLASK_SECRET_KEY', '')
+if not env_flask_key:
+    fetched = get_secret_from_secret_manager(env_flask_key)
+    if fetched:
+        app.secret_key = fetched
+
+# For OAuth client ID/secret: if empty, try to fetch from Secret Manager
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID') or get_secret_from_secret_manager(os.environ.get('GOOGLE_CLIENT_ID', ''))
+GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET') or get_secret_from_secret_manager(os.environ.get('GOOGLE_CLIENT_SECRET', ''))
 
 # --- ヘルパー関数（認証関連で共通利用） -----------------------------------------
 
