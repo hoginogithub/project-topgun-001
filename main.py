@@ -22,6 +22,13 @@ app = Flask(__name__)
 # セッション情報を暗号化するためのキー。デプロイ前に必ず変更してください。
 app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'your-very-secret-key')
 
+# セッション cookie のセキュリティ強化
+app.config.update({
+    'SESSION_COOKIE_SECURE': True,
+    'SESSION_COOKIE_HTTPONLY': True,
+    'SESSION_COOKIE_SAMESITE': 'Lax'
+})
+
 # Google CloudプロジェクトとVertex AIの初期化
 PROJECT_ID = os.environ.get('GCP_PROJECT')
 LOCATION = "asia-northeast1"  # 例: 東京リージョン
@@ -61,13 +68,13 @@ def before_request_func():
     リクエストの前に認証状態をチェックする。
     ログインページとコールバック以外のアクセスで、セッションがなければログインページへリダイレクト。
     """
-    if 'credentials' not in session and request.endpoint not in ['login', 'oauth2callback']:
+    # 認証は session['user_info'] の存在で判定する（credentials は保存しない）
+    if 'user_info' not in session and request.endpoint not in ['login', 'oauth2callback', 'static', 'logout']:
         return redirect(url_for('login'))
-    if 'credentials' in session:
-        # 許可されたユーザーかメールアドレスで確認
+    if 'user_info' in session:
         user_info = session.get('user_info', {})
         if user_info.get('email') != AUTHORIZED_EMAIL:
-            session.clear() # 不正なユーザーのセッションはクリア
+            session.clear()
             abort(403, "Forbidden: You are not an authorized user.")
 
 @app.route('/login')
@@ -75,14 +82,7 @@ def login():
     """ログインページを表示し、Googleへの認証リクエストを開始する。"""
     client_config = create_client_config()
     
-    # --- デバッグ情報（必要に応じて削除） ---
-    print(f"--- Debug: login function ---")
-    print(f"GOOGLE_CLIENT_ID: {GOOGLE_CLIENT_ID}")
-    print(f"GOOGLE_CLIENT_SECRET: {GOOGLE_CLIENT_SECRET[:5]}***** (first 5 chars for security)") 
-    print(f"PROJECT_ID: {PROJECT_ID}")
-    print(f"Redirect URI configured: {client_config['web']['redirect_uris'][0]}")
-    print(f"Debug: client_config = {client_config}")
-    # --- デバッグ情報終了 ---
+    # デバッグ出力は削除（機密情報がログに残らないようにする）
 
     flow = Flow.from_client_config(
         client_config,
@@ -107,7 +107,6 @@ def oauth2callback():
 
     # 認可コードを取得して認証情報を交換
     code = request.args.get('code')
-    print(f"Received authorization code: {code[:10]}...")  # セキュリティのため一部のみ表示
     
     if not code:
         return 'Authorization code not found.', 400
@@ -116,24 +115,21 @@ def oauth2callback():
         # 認証コードをトークンに交換
         flow.fetch_token(code=code)
         credentials = flow.credentials
-        
+
         # ユーザー情報を取得
         user_info = get_user_info(credentials)
-        
+
         # 許可されたユーザーかチェック
         if user_info.get('email') != AUTHORIZED_EMAIL:
             return abort(403, "Forbidden: You are not an authorized user.")
-        
-        # セッションに保存
-        session['credentials'] = credentials_to_dict(credentials)
+
+        # セッションには認証トークンではなくユーザー情報のみを保存する
         session['user_info'] = user_info
-        
-        print(f"Authentication successful for user: {user_info.get('email')}")
         return redirect(url_for('index'))
-        
-    except Exception as e:
-        print(f"OAuth2 error: {e}")
-        return f"認証エラーが発生しました: {e}", 400
+
+    except Exception:
+        # エラーの詳細はログに残さずユーザには一般的なメッセージを返す
+        return "認証エラーが発生しました。", 400
 
 @app.route('/logout')
 def logout():
