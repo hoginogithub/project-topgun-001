@@ -63,17 +63,26 @@ def get_secret_from_secret_manager(secret_resource_name: str) -> str:
         # If secret fetch fails, return empty string and let caller decide fallback
         return ''
 
+
+def resolve_secret_value(value: str) -> str:
+    """If value looks like a Secret Manager resource name, return its payload; otherwise return value unchanged."""
+    if not value:
+        return ''
+    if value.startswith('projects/') and '/secrets/' in value:
+        fetched = get_secret_from_secret_manager(value)
+        return fetched or ''
+    return value
+
 # If certain environment variables are intentionally left blank in app.yaml,
 # try to load them from Secret Manager (app.yaml can contain the secret resource name).
 env_flask_key = os.environ.get('FLASK_SECRET_KEY', '')
-if not env_flask_key:
-    fetched = get_secret_from_secret_manager(env_flask_key)
-    if fetched:
-        app.secret_key = fetched
+resolved_flask = resolve_secret_value(env_flask_key)
+if resolved_flask:
+    app.secret_key = resolved_flask
 
 # For OAuth client ID/secret: if empty, try to fetch from Secret Manager
-GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID') or get_secret_from_secret_manager(os.environ.get('GOOGLE_CLIENT_ID', ''))
-GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET') or get_secret_from_secret_manager(os.environ.get('GOOGLE_CLIENT_SECRET', ''))
+GOOGLE_CLIENT_ID = resolve_secret_value(os.environ.get('GOOGLE_CLIENT_ID', ''))
+GOOGLE_CLIENT_SECRET = resolve_secret_value(os.environ.get('GOOGLE_CLIENT_SECRET', ''))
 
 # --- ヘルパー関数（認証関連で共通利用） -----------------------------------------
 
