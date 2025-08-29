@@ -59,8 +59,13 @@ def get_secret_from_secret_manager(secret_resource_name: str) -> str:
         response = client.access_secret_version(request={"name": name})
         payload = response.payload.data.decode('UTF-8')
         return payload
-    except Exception:
-        # If secret fetch fails, return empty string and let caller decide fallback
+    except Exception as e:
+        # Log a short error message for troubleshooting but never log secret payloads.
+        try:
+            app.logger.error("Failed to access secret %s: %s", secret_resource_name, f"{e.__class__.__name__}: {e}")
+        except Exception:
+            # If logger itself fails, silently ignore to avoid breaking auth flow
+            pass
         return ''
 
 
@@ -121,13 +126,6 @@ def before_request_func():
 def login():
     """ログインページを表示し、Googleへの認証リクエストを開始する。"""
     client_config = create_client_config()
-    
-    # 一時ログ: runtime に読み込まれている client_id の先頭数文字を出力（機密は出さない）
-    try:
-        app.logger.info("Using GOOGLE_CLIENT_ID prefix: %s", (GOOGLE_CLIENT_ID or '')[:8])
-    except Exception:
-        pass
-
     flow = Flow.from_client_config(
         client_config,
         scopes=SCOPES,
@@ -169,11 +167,6 @@ def oauth2callback():
 
         # セッションには認証トークンではなくユーザー情報のみを保存する
         session['user_info'] = user_info
-        # 一時ログ: oauth コールバック時に読み込まれている client_id の先頭数文字を出力
-        try:
-            app.logger.info("oauth2callback: GOOGLE_CLIENT_ID prefix: %s", (GOOGLE_CLIENT_ID or '')[:8])
-        except Exception:
-            pass
         return redirect(url_for('index'))
 
     except Exception:
