@@ -113,7 +113,11 @@ def login():
     """ログインページを表示し、Googleへの認証リクエストを開始する。"""
     client_config = create_client_config()
     
-    # デバッグ出力は削除（機密情報がログに残らないようにする）
+    # 一時ログ: runtime に読み込まれている client_id の先頭数文字を出力（機密は出さない）
+    try:
+        app.logger.info("Using GOOGLE_CLIENT_ID prefix: %s", (GOOGLE_CLIENT_ID or '')[:8])
+    except Exception:
+        pass
 
     flow = Flow.from_client_config(
         client_config,
@@ -156,6 +160,11 @@ def oauth2callback():
 
         # セッションには認証トークンではなくユーザー情報のみを保存する
         session['user_info'] = user_info
+        # 一時ログ: oauth コールバック時に読み込まれている client_id の先頭数文字を出力
+        try:
+            app.logger.info("oauth2callback: GOOGLE_CLIENT_ID prefix: %s", (GOOGLE_CLIENT_ID or '')[:8])
+        except Exception:
+            pass
         return redirect(url_for('index'))
 
     except Exception:
